@@ -1,5 +1,8 @@
 # Migration du gestionnaire de mails vers le serveur Hestia
 
+> ✅ **Migration terminée le 29/11/2026.** Bilan en section 7 ; exploitation au quotidien :
+> `docs/production.md`. Le reste de ce document est la passation d'origine, gardée pour l'historique.
+>
 > Document de passation pour l'assistant (Claude) qui travaille **dans ce projet**.
 > Rédigé le 28/11/2026 depuis la session d'installation du serveur (`../hestia`).
 > **Claude : lis tout, puis propose un plan à Théo avant de toucher au code.** Théo n'est pas
@@ -106,9 +109,67 @@ Les dumps nocturnes restent sur le même disque que la base. La sauvegarde hors 
 - [x] Projet dans git, `.env*` exclus
 - [x] `Dockerfile` + `compose.prod.yaml` + doc `docs/production.md` (démarrer, mettre à jour, restaurer)
 - [x] Testé en local sur le PC (`127.0.0.1` seulement) avant le serveur
-- [ ] Déployé sur Hestia, accessible en `https://mails.<tailnet>.ts.net` depuis le téléphone de Théo
+- [x] Déployé sur Hestia, accessible en `https://mails.tail69a290.ts.net` depuis le téléphone de Théo
 - [x] `docker ps` sur Hestia : aucun port publié
-- [ ] Tri fonctionnel avec Ollama sur le PC ; PC éteint → mails en file, traités au retour
-- [ ] Données migrées et vérifiées, ancienne instance arrêtée sur le PC
+- [x] Tri fonctionnel avec Ollama sur le PC (Synchro manuelle validée par Théo) ; cas « PC éteint » : mécanisme de file existant, pas encore observé en réel
+- [x] Données migrées et vérifiées, ancienne instance arrêtée sur le PC
 - [x] Sauvegarde nocturne présente, **une restauration testée** dans une base à part
 - [x] `~/homelab/NOTES.md` mis à jour (chemin, URL, nom des volumes, où sont les dumps)
+
+## 7. Bilan de la migration (29/11/2026)
+
+### Résultat
+- Interface : **https://mails.tail69a290.ts.net** (Tailscale uniquement, HTTPS, aucun port publié).
+- Hestia : `~/apps/gestionnaire/app` (clone de `github.com/Theo-janny/my_gestionnairre`, privé),
+  services `db`, `app`, `worker`, `tailscale`, `sauvegarde` (projet compose `gestionnaire-prod`).
+- PC Windows : Machine IA seulement (Ollama, `http://100.124.102.66:11434` par Tailscale).
+
+### Ce qui a été fait
+1. **Git** : `git init`, `.gitignore` (`/target`, `.env`, `.env.prod`, `/sauvegardes`, `*.dump`),
+   `.gitattributes` (fins de ligne LF, indispensables pour les scripts sous Linux). Dépôt GitHub
+   privé `Theo-janny/my_gestionnairre` (deux « n »), clé de déploiement en lecture seule sur Hestia
+   (`~/.ssh/github_gestionnaire`).
+2. **Code** :
+   - `src/web/auth.rs` : `COOKIE_SECURE=true` ajoute l'attribut `Secure` au cookie de session.
+   - `src/worker.rs` : au démarrage d'une passe, seules les tâches « en cours » prises depuis plus de
+     30 minutes sont remises en attente. Avant, toutes l'étaient : la Synchro de minuit aurait repris
+     la tâche que le worker permanent traitait (tri ou extraction faits deux fois, Tâches et
+     Rendez-vous en double).
+3. **Image** : `Dockerfile` multi-étapes (`rust:1-trixie` → `debian:trixie-slim`, utilisateur 10001,
+   `TZ=Europe/Paris`), `.dockerignore`. Migrations incluses dans le binaire et appliquées au démarrage
+   (pas besoin de `cargo sqlx prepare` : le code n'utilise pas les macros `query!`).
+4. **Pile** : `compose.prod.yaml` (durcissement comme sport : `cap_drop: ALL`, `no-new-privileges`,
+   `read_only`, `mem_limit`, logs limités ; réseaux `donnees` et `web` internes, `sortie` pour
+   IMAP/Google/Ollama/Tailscale), `compose.prod.local.yaml` (test sur `127.0.0.1:8081`),
+   `deploy/tailscale-serve.json`, `scripts/prod/{prod,sauvegarde,restaurer}.sh`, `.env.prod.example`,
+   `docs/production.md`.
+   - Tailscale en espace utilisateur (`TS_USERSPACE=true`) : pas besoin de `/dev/net/tun` ni de
+     `NET_ADMIN`, comme sport.
+   - Les variables `UTILISATEUR`/`GMAIL_*` de la première version ne sont pas passées en production :
+     les Boîtes mail sont en base, chiffrées.
+5. **Test local** sur le PC avec une base vide : connexion, cookie `Secure`, sauvegarde, restauration,
+   accès à Ollama. 27 tests unitaires OK. Restes du test supprimés ensuite.
+6. **Déploiement** : `.env.prod` construit depuis `.env` (même `CLE_CHIFFREMENT`, mêmes identifiants
+   Google, nouveau mot de passe Postgres), dump du PC restauré dans la base vide de Hestia, pile
+   démarrée. Chiffres identiques des deux côtés : 1 Utilisateur, 3 Boîtes mail, 3000 mails triés,
+   3111 tâches IA faites, Google Agenda relié. Certificat HTTPS obtenu par Tailscale.
+7. **Vérifications** : aucun port publié, worker → Ollama joignable, première sauvegarde (19 Mo)
+   restaurée avec succès dans une base à part ; Théo a validé la connexion, une Synchro manuelle et
+   la reconnexion de Google Agenda (nouvelle URI de redirection ajoutée dans Google Cloud).
+8. **Ménage** : dumps de migration supprimés (PC et Hestia), `~/homelab/NOTES.md` mis à jour.
+
+### Pièges rencontrés
+- Builds Docker lancés depuis le terminal de Claude : `docker-credential-desktop` introuvable dans
+  le PATH → utiliser un `DOCKER_CONFIG` temporaire sans `credsStore` (images publiques).
+- SSH vers Hestia : passer par `theo@192.168.1.120` (la clé d'hôte n'est connue que sous l'IP).
+- Compose vérifie les variables obligatoires même des services hors profil : `TS_AUTHKEY` est donc
+  facultative (`${TS_AUTHKEY:-}`).
+- La première sauvegarde au démarrage d'une base neuve est vide (faite avant les migrations) : normal.
+
+### Restant / plus tard
+- **Sauvegarde hors machine** des dumps (restic, pour tout Hestia, depuis `~/homelab`).
+- Mettre `CLE_CHIFFREMENT` et le mot de passe Postgres de `.env.prod` dans Vaultwarden (si pas fait).
+- Réveil du PC (Wake-on-LAN par l'API Freebox, `../rdp_maison/Wake-PC.ps1`) quand la file attend.
+- Google Agenda en mode Test : reconnexion tous les 7 jours (voir `docs/google-agenda.md`).
+- Le volume de dev `gestionnaire_db` du PC est gardé comme filet de sécurité : à supprimer plus tard.
+  Ne plus lancer `serveur` ni `sync` sur le PC (doubles Synchros = doublons).

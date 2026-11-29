@@ -13,9 +13,14 @@ L'appli tourne sur **Hestia** (Debian 13, toujours allumé). Le PC Windows n'est
 
 Aucun port n'est publié (Docker contourne ufw) : `docker ps` ne doit rien montrer dans la colonne PORTS.
 
+Accès SSH : `ssh theo@192.168.1.120` (ou `theo@hestia` par Tailscale).
+
 Emplacements sur Hestia :
 - Code : `~/apps/gestionnaire/app` (clone git) ; secrets : `~/apps/gestionnaire/app/.env.prod` (droits 600, copie dans Vaultwarden).
 - Dumps : `~/apps/gestionnaire/sauvegardes`.
+- Code : dépôt privé `github.com/Theo-janny/my_gestionnairre`, clé de déploiement lecture seule `~/.ssh/github_gestionnaire`.
+
+Mise en service : 29/11/2026 (bilan dans `MIGRATION.md`, section 7).
 
 ## Commandes courantes (sur Hestia, dans `~/apps/gestionnaire/app`)
 
@@ -56,7 +61,7 @@ recliquer « Connecter Google Agenda » (voir `docs/google-agenda.md`).
 2. Sur Hestia :
    ```bash
    mkdir -p ~/apps/gestionnaire/sauvegardes && sudo chown 10001 ~/apps/gestionnaire/sauvegardes
-   git clone <dépôt> ~/apps/gestionnaire/app && cd ~/apps/gestionnaire/app
+   GIT_SSH_COMMAND='ssh -i ~/.ssh/github_gestionnaire -o IdentitiesOnly=yes' \n     git clone git@github.com:Theo-janny/my_gestionnairre.git ~/apps/gestionnaire/app && cd ~/apps/gestionnaire/app
    # copier .env.prod depuis le PC (scp), puis :
    chmod 600 .env.prod
    ```
