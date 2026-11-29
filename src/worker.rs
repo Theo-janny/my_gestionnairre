@@ -36,8 +36,13 @@ pub async fn run(pool: &PgPool, classifier: &Classifier, une_seule_passe: bool) 
     );
     let mut bilan = BilanTri { tries: 0, extraits: 0, taches: 0, rendez_vous: 0, machine_ia_injoignable: false };
 
-    // Tâches restées « en cours » après un arrêt brutal : on les remet en attente.
-    let reprises = sqlx::query("UPDATE tache_ia SET statut = 'en_attente' WHERE statut = 'en_cours'")
+    // Tâches restées « en cours » après un arrêt brutal : on les remet en attente. Seulement
+    // celles prises depuis longtemps, car un autre worker (ou la Synchro) peut être en train
+    // d'en traiter une : la lui reprendre ferait le travail deux fois (Tâches en double).
+    let reprises = sqlx::query(
+        "UPDATE tache_ia SET statut = 'en_attente'
+         WHERE statut = 'en_cours' AND (prise_le IS NULL OR prise_le < now() - interval '30 minutes')",
+    )
         .execute(pool)
         .await?
         .rows_affected();

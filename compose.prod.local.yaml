@@ -1,0 +1,14 @@
+# Surcharge de TEST LOCAL : publie l'interface sur 127.0.0.1:8081 seulement (jamais sur le réseau),
+# sans Tailscale et sans cookie Secure (HTTP).
+#   scripts/prod/prod.sh --local up -d --build
+services:
+  app:
+    environment:
+      COOKIE_SECURE: "false"
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks: [donnees, web, sortie, local]
+
+networks:
+  # Un réseau interne ne peut pas publier de port : l'appli rejoint celui-ci en plus.
+  local: {}

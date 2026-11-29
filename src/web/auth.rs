@@ -1,6 +1,7 @@
 //! Connexion des Utilisateurs : mots de passe argon2, sessions en base, cookie HttpOnly + SameSite=Strict.
 //! SameSite=Strict suffit à bloquer les requêtes forgées depuis un autre site : l'interface
-//! n'est accessible que depuis le réseau local ou Tailscale (pas de HTTPS, donc pas de cookie Secure).
+//! n'est accessible que depuis le réseau local ou Tailscale. En production (HTTPS via
+//! `tailscale serve`), `COOKIE_SECURE=true` ajoute l'attribut Secure.
 
 use anyhow::{Result, anyhow};
 use argon2::{
@@ -17,6 +18,15 @@ use sqlx::PgPool;
 
 pub const COOKIE: &str = "session";
 const DUREE_SESSION_JOURS: i32 = 30;
+
+/// Attributs communs du cookie de session ; `Secure` si `COOKIE_SECURE=true` (interface en HTTPS).
+fn attributs() -> &'static str {
+    static A: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    A.get_or_init(|| {
+        let secure = std::env::var("COOKIE_SECURE").is_ok_and(|v| matches!(v.trim(), "true" | "1"));
+        if secure { "Path=/; HttpOnly; SameSite=Strict; Secure" } else { "Path=/; HttpOnly; SameSite=Strict" }
+    })
+}
 pub const LONGUEUR_MIN_MDP: usize = 10;
 
 pub fn hacher(mot_de_passe: &str) -> Result<String> {
@@ -66,13 +76,14 @@ pub async fn ouvrir_session(pool: &PgPool, utilisateur_id: i64) -> Result<String
     .execute(pool)
     .await?;
     Ok(format!(
-        "{COOKIE}={jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
+        "{COOKIE}={jeton}; {}; Max-Age={}",
+        attributs(),
         DUREE_SESSION_JOURS * 86400
     ))
 }
 
 pub fn cookie_efface() -> String {
-    format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
+    format!("{COOKIE}=; {}; Max-Age=0", attributs())
 }
 
 pub fn jeton_du_cookie(headers: &HeaderMap) -> Option<String> {

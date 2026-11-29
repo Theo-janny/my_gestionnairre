@@ -1,0 +1,156 @@
+# Pile de production (Serveur Hestia) : projet `gestionnaire-prod`, volumes et réseaux distincts
+# de ceux du développement (compose.yaml). Toujours avec le fichier d'environnement de production :
+#   scripts/prod/prod.sh up -d --build
+#   scripts/prod/prod.sh --profile tailscale up -d --build   (avec l'accès HTTPS par Tailscale)
+# Aucun port publié : l'interface n'est joignable que par Tailscale. Voir docs/production.md.
+name: gestionnaire-prod
+
+x-durci: &durci
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-appli: &appli
+  <<: *durci
+  build: .
+  image: gestionnaire-prod-app
+  read_only: true
+  tmpfs: ["/tmp"]
+  environment: &env-appli
+    DATABASE_URL: postgres://gestionnaire:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env.prod}@db:5432/gestionnaire
+    CLE_CHIFFREMENT: ${CLE_CHIFFREMENT:?CLE_CHIFFREMENT manquante dans .env.prod (garder celle du PC)}
+    # Machine IA : Ollama sur le PC de Theo, joint par Tailscale.
+    OLLAMA_URL: ${OLLAMA_URL:?OLLAMA_URL manquante dans .env.prod}
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+    COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    <<: *durci
+    image: postgres:17
+    user: postgres
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    mem_limit: 1g
+    environment:
+      POSTGRES_USER: gestionnaire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env.prod}
+      POSTGRES_DB: gestionnaire
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [donnees]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gestionnaire -d gestionnaire"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Interface web + Synchro automatique de minuit (heure de Paris).
+  app:
+    <<: *appli
+    command: ["serveur"]
+    mem_limit: 512m
+    # donnees : base ; web : tailscale ; sortie : IMAP/SMTP, API Google, Ollama.
+    networks: [donnees, web, sortie]
+    healthcheck:
+      # Pas de curl dans l'image : un simple test de connexion TCP.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Tri en continu : traite la file dès que la Machine IA répond (PC éteint → mails en attente).
+  worker:
+    <<: *appli
+    command: ["worker"]
+    mem_limit: 256m
+    networks: [donnees, sortie]
+
+  # HTTPS devant l'interface (tailscale serve) ; aucun port ouvert, connexions sortantes seulement.
+  #   scripts/prod/prod.sh --profile tailscale up -d
+  tailscale:
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    image: tailscale/tailscale:stable
+    profiles: ["tailscale"]
+    mem_limit: 256m
+    hostname: ${TS_HOSTNAME:-mails}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-mails}
+      # Réseau en espace utilisateur : pas besoin de /dev/net/tun ni de droits NET_ADMIN.
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - tailscale-etat:/var/lib/tailscale
+      - ./deploy/tailscale-serve.json:/config/serve.json:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [web, sortie]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # pg_dump chaque nuit dans DOSSIER_SAUVEGARDES (dossier de l'hôte), 14 jours conservés.
+  sauvegarde:
+    <<: *durci
+    image: postgres:17
+    user: "10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 256m
+    entrypoint: ["/sauvegarde.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: gestionnaire
+      PGDATABASE: gestionnaire
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      CONSERVER_JOURS: ${SAUVEGARDE_JOURS:-14}
+      SAUVEGARDE_HEURE: ${SAUVEGARDE_HEURE:-02:30}
+    volumes:
+      - ./scripts/prod/sauvegarde.sh:/sauvegarde.sh:ro
+      - ${DOSSIER_SAUVEGARDES:-./sauvegardes}:/sauvegardes
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [donnees]
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "sauvegarde.sh"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+networks:
+  # Interne : aucun accès à Internet ni à l'hôte (base, appli, worker, sauvegarde).
+  donnees:
+    internal: true
+  # Appli <-> tailscale ; interne aussi (la surcharge locale ajoute un réseau publié).
+  web:
+    internal: true
+  # Sortie : boîtes mail, API Google, Ollama par Tailscale, coordination Tailscale.
+  sortie: {}
+
+volumes:
+  db-data:
+  tailscale-etat:
