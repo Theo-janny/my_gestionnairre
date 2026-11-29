@@ -1,0 +1,3 @@
+# Tri par Qwen local plutôt que par JEV
+
+L'idée de départ était d'utiliser JEV, un modèle spécialisé dans la classification, mais c'est une API hébergée par TypeSafe dont les poids ne sont pas publiés : impossible de l'auto-héberger, et les mails ne doivent pas sortir de la maison. On trie donc avec Qwen3 8B (déjà installé via Ollama, tient dans les 12 Go de VRAM) en sortie JSON contrainte, précédé d'un pré-tri sans IA sur les en-têtes (`List-Unsubscribe`, `Precedence: bulk`). Un modèle de tri dédié auto-hébergeable (jeff/GLiFormer, ModernBERT) ne sera ajouté que si Qwen s'avère trop lent ou trop imprécis.

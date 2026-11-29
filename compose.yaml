@@ -1,0 +1,50 @@
+name: gestionnaire
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: gestionnaire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      POSTGRES_DB: gestionnaire
+    volumes:
+      - db:/var/lib/postgresql/data
+    # Accessible depuis ce PC uniquement (outils SQL), sur 5433 pour ne gêner aucun autre Postgres.
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gestionnaire"]
+      interval: 2s
+      retries: 30
+
+  # Environnement de dev : compile et lance le binaire dans un conteneur
+  # (la compilation directe sous Windows est bloquée par Smart App Control).
+  # Usage : docker compose run --rm app sync | worker --une-passe | etat
+  app:
+    image: rust:1
+    working_dir: /app
+    entrypoint: ["cargo", "run", "-q", "--"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://gestionnaire:${POSTGRES_PASSWORD}@db:5432/gestionnaire
+      OLLAMA_URL: http://host.docker.internal:11434
+    volumes:
+      - .:/app
+      - cargo:/usr/local/cargo/registry
+      - target:/app/target
+    # Pages web, accessibles depuis ce PC uniquement. Nécessite `run --service-ports`.
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["outils"]
+
+volumes:
+  db:
+  cargo:
+    name: gestionnaire-cargo
+    external: true
+  target:
+    name: gestionnaire-target
+    external: true
