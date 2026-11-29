@@ -101,14 +101,14 @@ Les dumps nocturnes restent sur le même disque que la base. La sauvegarde hors 
 `~/homelab`. Il suffit que les dumps soient dans un dossier prévisible, par exemple
 `~/apps/gestionnaire/sauvegardes`, et de le noter dans `~/homelab/NOTES.md`.
 
-## 6. Critères de fin
+## 6. Critères de fin (état au 29/11/2026 : déployé sur https://mails.tail69a290.ts.net)
 
-- [ ] Projet dans git, `.env*` exclus
-- [ ] `Dockerfile` + `compose.prod.yaml` + doc `docs/production.md` (démarrer, mettre à jour, restaurer)
-- [ ] Testé en local sur le PC (`127.0.0.1` seulement) avant le serveur
+- [x] Projet dans git, `.env*` exclus
+- [x] `Dockerfile` + `compose.prod.yaml` + doc `docs/production.md` (démarrer, mettre à jour, restaurer)
+- [x] Testé en local sur le PC (`127.0.0.1` seulement) avant le serveur
 - [ ] Déployé sur Hestia, accessible en `https://mails.<tailnet>.ts.net` depuis le téléphone de Théo
-- [ ] `docker ps` sur Hestia : aucun port publié
+- [x] `docker ps` sur Hestia : aucun port publié
 - [ ] Tri fonctionnel avec Ollama sur le PC ; PC éteint → mails en file, traités au retour
 - [ ] Données migrées et vérifiées, ancienne instance arrêtée sur le PC
-- [ ] Sauvegarde nocturne présente, **une restauration testée** dans une base à part
-- [ ] `~/homelab/NOTES.md` mis à jour (chemin, URL, nom des volumes, où sont les dumps)
+- [x] Sauvegarde nocturne présente, **une restauration testée** dans une base à part
+- [x] `~/homelab/NOTES.md` mis à jour (chemin, URL, nom des volumes, où sont les dumps)
