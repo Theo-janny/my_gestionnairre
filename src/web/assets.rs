@@ -70,6 +70,7 @@ kbd{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 5px;bord
 .synchro-icone{display:flex}
 .synchro[data-en-cours] .synchro-icone{animation:tourne 1s linear infinite}
 @keyframes tourne{to{transform:rotate(360deg)}}
+.synchro-allumer{display:block;width:100%;margin:6px 0 2px;font-size:12px;text-align:center}
 .synchro-info{margin:0;font-size:11.5px;line-height:1.45;color:var(--doux);text-align:center}
 .synchro-info .erreur{color:var(--erreur)}
 .compte{display:flex;align-items:center;gap:10px;padding:10px;border-radius:var(--rayon);background:var(--panneau);border:1px solid var(--bord)}
@@ -300,7 +301,7 @@ body.chargement::before{width:70%;transition:width 1.2s cubic-bezier(.2,.7,.3,1)
   .nav-libelle{overflow:visible}
   .nav-boites{display:none}
   .synchro{margin:0;flex:none}
-  .synchro-info{display:none}
+  .synchro-info,.synchro-allumer{display:none}
   .bouton-synchro{width:auto;padding:6px 10px;border-radius:999px;white-space:nowrap}
   .compte{margin:0;padding:0;border:0;background:none}
   .compte .avatar{display:none}
@@ -374,6 +375,12 @@ const JS: &str = r#"
     e.preventDefault();
     aller(u.href);
   });
+
+  // Formulaires à confirmer (ex. allumer le PC de Théo) : rien n'est envoyé sans accord.
+  document.addEventListener('submit', (e) => {
+    const f = e.target, msg = f.getAttribute('data-confirmer');
+    if (msg && !confirm(msg)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 
   document.addEventListener('submit', (e) => {
     const f = e.target;

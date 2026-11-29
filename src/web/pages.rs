@@ -368,9 +368,17 @@ fn titre_vue(vue: &str) -> &str {
     }
 }
 
+/// Avertissement affiché avant d'allumer le PC à la demande (il sert aussi à Théo pour jouer ou travailler).
+const AVERTISSEMENT_REVEIL: &str = "Le PC de Théo (Machine IA) est éteint. Le trier maintenant va l'allumer à distance : il s'éteindra tout seul une fois le tri fini, sauf si quelqu'un s'y connecte.
+
+Sans cela, les mails seront triés cette nuit vers 3 h.
+
+Allumer le PC maintenant ?";
+
 fn barre_laterale(moi: &Connecte, p: &Params, barre: &Barre, synchro: &Synchro, ici: &str) -> Markup {
     let en_cours = synchro.en_cours();
     let dernier = synchro.dernier();
+    let pc_eteint = synchro.reveil().actif() && !synchro.reveil().machine_ia_allumee();
     let vue = p.vue();
     // Le compteur affiche les non-lus (en gras) ; le total est dans l'infobulle.
     let entree = |valeur: &str, libelle: &str, (total, non_lus): (i64, i64), icone: Markup| {
@@ -389,7 +397,7 @@ fn barre_laterale(moi: &Connecte, p: &Params, barre: &Barre, synchro: &Synchro, 
     let pastille = |c: &str| html! { span class={ "pastille " (classe_categorie(c)) } {} };
     html! {
         aside.barre-laterale {
-            div.marque { span.logo-carre { "M" } span { "Mails" } }
+            div.marque { span.logo-carre { "I" } span { "Iris" } }
             nav.nav aria-label="Catégories" {
                 (entree("", "Boîte de réception", barre.hors_pubs(), html! { span.nav-icone { (PreEscaped(ICONE_BOITE)) } }))
                 @for (_, c) in CATEGORIES.iter().filter(|(_, c)| *c != "Pubs") {
@@ -435,12 +443,25 @@ fn barre_laterale(moi: &Connecte, p: &Params, barre: &Barre, synchro: &Synchro, 
                         span { @if en_cours { "Synchro en cours…" } @else { "Synchroniser" } }
                     }
                 }
+                @if pc_eteint && !en_cours {
+                    form method="post" action="/synchro" data-confirmer=(AVERTISSEMENT_REVEIL) {
+                        input type="hidden" name="retour" value=(ici);
+                        input type="hidden" name="allumer" value="1";
+                        button.lien.synchro-allumer title="Allume le PC de Théo (Machine IA) pour trier tout de suite" {
+                            "Allumer le PC et trier maintenant"
+                        }
+                    }
+                }
                 p.synchro-info {
                     @if let Some(b) = &dernier {
                         span.erreur[!b.ok] { (date_courte(Some(b.fini_le))) " · " (b.message) }
                         br;
                     }
                     "Automatique chaque nuit à minuit"
+                    @if pc_eteint {
+                        br;
+                        "Machine IA éteinte : tri vers 3 h"
+                    }
                 }
             }
             div.compte {
@@ -684,8 +705,8 @@ async fn application(
     let barre = charger_barre(pool, moi.id, p).await?;
     let (lignes, suivante) = charger_liste(pool, moi.id, p).await?;
     let titre = match &ouvert {
-        Some(m) => format!("{} · Mails", m.objet),
-        None => format!("{} · Mails", titre_vue(p.vue())),
+        Some(m) => format!("{} · Iris", m.objet),
+        None => format!("{} · Iris", titre_vue(p.vue())),
     };
     let ok = p.ok.as_deref().filter(|c| CATEGORIES.iter().any(|(_, k)| k == c));
     let ici = match &ouvert {
@@ -721,6 +742,8 @@ pub async fn boite(
 #[derive(Deserialize)]
 pub struct SynchroForm {
     retour: Option<String>,
+    /// « 1 » : allumer le PC pour trier tout de suite (confirmé par l'Utilisateur).
+    allumer: Option<String>,
 }
 
 pub async fn lancer_synchro(
@@ -729,7 +752,7 @@ pub async fn lancer_synchro(
     _moi: Connecte,
     Form(f): Form<SynchroForm>,
 ) -> Redirect {
-    synchro.lancer(pool, "bouton");
+    synchro.lancer(pool, "bouton", f.allumer.as_deref() == Some("1"));
     Redirect::to(&retour_sur(f.retour.as_deref(), "/"))
 }
 
@@ -895,10 +918,10 @@ pub async fn corriger(
 // ---------- Connexion et mot de passe ----------
 
 fn carte(titre: &str, contenu: Markup) -> Markup {
-    document(&format!("{titre} · Mails"), html! {
+    document(&format!("{titre} · Iris"), html! {
         main.page-carte {
             div.carte {
-                div.marque.marque-centre { span.logo-carre { "M" } span { "Mails" } }
+                div.marque.marque-centre { span.logo-carre { "I" } span { "Iris" } }
                 (contenu)
             }
         }
@@ -1168,7 +1191,7 @@ pub mod boites {
         .await
         .map_err(err500)?;
         let imap = form.fournisseur.as_deref() == Some("imap");
-        Ok(document("Boîtes mail · Mails", html! {
+        Ok(document("Boîtes mail · Iris", html! {
             main.page-large {
                 a.retour-carte href="/" { (PreEscaped(ICONE_RETOUR)) "Retour aux mails" }
                 h1 { "Boîtes mail" }
@@ -1303,7 +1326,7 @@ pub mod boites {
         if let Err(e) = sync::enregistrer_boite(&pool, moi.id, &adresse, fournisseur, &cfg).await {
             return refus(format!("Impossible d'enregistrer : {e:#}"), &f).await;
         }
-        synchro.lancer(pool.clone(), "nouvelle boîte");
+        synchro.lancer(pool.clone(), "nouvelle boîte", false);
         Ok(Redirect::to(&format!("/boites?ajoutee={}", urlencode(&adresse))).into_response())
     }
 
@@ -1370,7 +1393,7 @@ pub mod organisation {
     ) -> Result<Markup, Erreur> {
         let p = Params { vue: Some(vue.into()), ..Default::default() };
         let barre = charger_barre(pool, moi.id, &Params::default()).await?;
-        Ok(document(&format!("{titre} · Mails"), html! {
+        Ok(document(&format!("{titre} · Iris"), html! {
             div #app .app.app-outil {
                 (barre_laterale(moi, &p, &barre, synchro, ici))
                 section.col-outil { div.outil { (contenu) } }

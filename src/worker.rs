@@ -11,6 +11,7 @@ use sqlx::PgPool;
 
 use crate::classifier::{Classifier, Unreachable};
 use crate::contexte;
+use crate::reveil::Reveil;
 use crate::extraction::{self, Extracteur};
 use crate::mail::{HeaderSignals, Mail};
 
@@ -29,10 +30,10 @@ pub struct BilanTri {
     pub machine_ia_injoignable: bool,
 }
 
-pub async fn run(pool: &PgPool, classifier: &Classifier, une_seule_passe: bool) -> Result<BilanTri> {
+pub async fn run(pool: &PgPool, classifier: &Classifier, une_seule_passe: bool, reveil: &Reveil) -> Result<BilanTri> {
     let extracteur = Extracteur::new(
         std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
-        std::env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen3:8b".into()),
+        std::env::var("OLLAMA_MODEL").unwrap_or_else(|_| crate::classifier::MODELE_PAR_DEFAUT.into()),
     );
     let mut bilan = BilanTri { tries: 0, extraits: 0, taches: 0, rendez_vous: 0, machine_ia_injoignable: false };
 
@@ -109,8 +110,11 @@ pub async fn run(pool: &PgPool, classifier: &Classifier, une_seule_passe: bool) 
                     .await?;
             }
             Err(e) if e.is::<Unreachable>() => {
-                // Machine IA éteinte ou occupée : on reporte sans compter de tentative.
+                // Machine IA éteinte ou occupée : on reporte sans compter de tentative, et on
+                // demande au Serveur de l'allumer cette nuit (au plus une fois toutes les 15 min).
                 eprintln!("{e} — nouvel essai dans {REPORT_INJOIGNABLE_SECS} s");
+                reveil.noter_machine_ia(false);
+                reveil.demander_nuit().await;
                 sqlx::query(
                     "UPDATE tache_ia SET statut = 'en_attente', tentatives = tentatives - 1,
                             pas_avant = now() + make_interval(secs => $2) WHERE id = $1",

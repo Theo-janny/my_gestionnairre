@@ -1,14 +1,23 @@
 # Surcharge de TEST LOCAL : publie l'interface sur 127.0.0.1:8081 seulement (jamais sur le réseau),
-# sans Tailscale et sans cookie Secure (HTTP).
+# sans Tailscale, sans cookie Secure (HTTP) et sans réveil de la Machine IA.
 #   scripts/prod/prod.sh --local up -d --build
 services:
   app:
     environment:
       COOKIE_SECURE: "false"
+      REVEIL_URL: ""
     ports:
       - "127.0.0.1:8081:8080"
-    networks: [donnees, web, sortie, local]
+    networks: [donnees, web, sortie, local, machine-ia]
+  worker:
+    environment:
+      REVEIL_URL: ""
 
 networks:
   # Un réseau interne ne peut pas publier de port : l'appli rejoint celui-ci en plus.
   local: {}
+  # Pas de service de réveil hors de Hestia : réseau local vide à la place du réseau externe.
+  machine-ia:
+    external: false
+    internal: true
+    name: iris-local-machine-ia

@@ -72,7 +72,7 @@ const MEMOIRE_MIN: usize = 2;
 impl Default for Options {
     fn default() -> Self {
         // Meilleur compromis mesuré sur les 148 Corrections du 21/11/2026 : 92,6 %, 1 mail utile en Pubs.
-        Self { model: "qwen3:8b".into(), consignes: Consignes::V1, reflexion: false, garde_fous: true, exemples: Exemples::Memoire }
+        Self { model: MODELE_PAR_DEFAUT.into(), consignes: Consignes::V1, reflexion: false, garde_fous: true, exemples: Exemples::Memoire }
     }
 }
 
@@ -101,9 +101,22 @@ En cas de doute entre E et une autre lettre, choisis l'autre lettre.";
 
 const EXCERPT_CHARS: usize = 1500;
 
+/// Modèle utilisé par défaut (variable OLLAMA_MODEL pour en changer).
+pub const MODELE_PAR_DEFAUT: &str = "qwen3:14b";
+
+/// Client HTTP vers Ollama : un PC éteint est détecté en 5 s au lieu du délai TCP du système.
+/// Pas de délai de requête : le premier appel après un réveil charge le modèle (plusieurs dizaines
+/// de secondes).
+pub fn client_ollama() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .build()
+        .expect("client HTTP")
+}
+
 impl Classifier {
     pub fn new(url: String, opts: Options) -> Self {
-        Self { http: reqwest::Client::new(), url, opts }
+        Self { http: client_ollama(), url, opts }
     }
 
     pub async fn classify(&self, mail: &Mail, ctx: &Contexte) -> Result<Verdict> {

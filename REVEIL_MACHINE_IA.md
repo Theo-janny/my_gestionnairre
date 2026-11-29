@@ -1,5 +1,10 @@
 # Réveil et extinction automatiques de la Machine IA
 
+> **Fait le 29/11/2026** (session Hestia). Le contrat final diffère un peu de § A.1 : `POST /reveil`
+> seul demande un réveil **à 03:00** ; `?maintenant=1` réveille tout de suite (seulement après
+> confirmation de l'Utilisateur dans l'interface). Voir `docs/production.md` (Machine IA) et
+> `~/homelab/NOTES.md` sur Hestia. Ce document reste pour l'historique.
+
 > Document de passation entre le projet **gestionnaire de mails** (`my_gestionairre`) et la
 > session **Hestia** (`../hestia`, `~/homelab`). Rédigé le 29/11/2026.
 > La partie **A** est à mettre en place côté Hestia et PC (session Hestia). La partie **B** est ce

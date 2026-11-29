@@ -24,7 +24,10 @@ x-appli: &appli
     CLE_CHIFFREMENT: ${CLE_CHIFFREMENT:?CLE_CHIFFREMENT manquante dans .env.prod (garder celle du PC)}
     # Machine IA : Ollama sur le PC de Theo, joint par Tailscale.
     OLLAMA_URL: ${OLLAMA_URL:?OLLAMA_URL manquante dans .env.prod}
-    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:14b}
+    # Service de réveil du Serveur Hestia (~/homelab/reveil) : allume le PC à 3 h quand des mails
+    # attendent, ou tout de suite sur demande confirmée dans l'interface. Vide = pas de réveil.
+    REVEIL_URL: ${REVEIL_URL-http://reveil:8080}
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
@@ -59,8 +62,9 @@ services:
     <<: *appli
     command: ["serveur"]
     mem_limit: 512m
-    # donnees : base ; web : tailscale ; sortie : IMAP/SMTP, API Google, Ollama.
-    networks: [donnees, web, sortie]
+    # donnees : base ; web : tailscale ; sortie : IMAP/SMTP, API Google, Ollama ;
+    # machine-ia : service de réveil du PC (réseau externe créé par ~/homelab/reveil).
+    networks: [donnees, web, sortie, machine-ia]
     healthcheck:
       # Pas de curl dans l'image : un simple test de connexion TCP.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
@@ -74,7 +78,7 @@ services:
     <<: *appli
     command: ["worker"]
     mem_limit: 256m
-    networks: [donnees, sortie]
+    networks: [donnees, sortie, machine-ia]
 
   # HTTPS devant l'interface (tailscale serve) ; aucun port ouvert, connexions sortantes seulement.
   #   scripts/prod/prod.sh --profile tailscale up -d
@@ -88,10 +92,10 @@ services:
     image: tailscale/tailscale:stable
     profiles: ["tailscale"]
     mem_limit: 256m
-    hostname: ${TS_HOSTNAME:-mails}
+    hostname: ${TS_HOSTNAME:-iris}
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
-      TS_HOSTNAME: ${TS_HOSTNAME:-mails}
+      TS_HOSTNAME: ${TS_HOSTNAME:-iris}
       # Réseau en espace utilisateur : pas besoin de /dev/net/tun ni de droits NET_ADMIN.
       TS_USERSPACE: "true"
       TS_STATE_DIR: /var/lib/tailscale
@@ -150,6 +154,9 @@ networks:
     internal: true
   # Sortie : boîtes mail, API Google, Ollama par Tailscale, coordination Tailscale.
   sortie: {}
+  # Service de réveil de la Machine IA (Hestia, ~/homelab/reveil), à démarrer avant cette pile.
+  machine-ia:
+    external: true
 
 volumes:
   db-data:

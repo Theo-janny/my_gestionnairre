@@ -79,7 +79,7 @@ fn date_en_toutes_lettres(d: DateTime<Utc>) -> String {
 
 impl Extracteur {
     pub fn new(url: String, model: String) -> Self {
-        Self { http: reqwest::Client::new(), url, model }
+        Self { http: crate::classifier::client_ollama(), url, model }
     }
 
     pub async fn extraire(&self, mail: &Mail, recu_le: Option<DateTime<Utc>>) -> Result<Extrait> {

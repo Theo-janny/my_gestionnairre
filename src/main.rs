@@ -10,6 +10,7 @@ mod garde_fous;
 mod google;
 mod imap_source;
 mod mail;
+mod reveil;
 mod secret;
 mod sync;
 mod synchro;
@@ -54,7 +55,7 @@ enum Cmd {
     },
     /// Mesure le tri face aux Corrections, sans rien écrire en base.
     Evaluer {
-        #[arg(long, default_value = "qwen3:8b")]
+        #[arg(long, default_value = classifier::MODELE_PAR_DEFAUT)]
         modele: String,
         #[arg(long, value_enum, default_value = "v1")]
         consignes: classifier::Consignes,
@@ -120,7 +121,7 @@ async fn main() -> Result<()> {
             }
         }
         Cmd::Worker { une_passe } => {
-            worker::run(&pool, &synchro::classifier_depuis_env(), une_passe).await?;
+            worker::run(&pool, &synchro::classifier_depuis_env(), une_passe, &reveil::Reveil::depuis_env()).await?;
         }
         Cmd::Evaluer { modele, consignes, reflexion, sans_garde_fous, exemples, details } => {
             let opts = classifier::Options {
@@ -134,7 +135,9 @@ async fn main() -> Result<()> {
             evaluation::run(&pool, &classifier, details).await?;
         }
         Cmd::Serveur => {
-            let s = Arc::new(synchro::Synchro::default());
+            let r = Arc::new(reveil::Reveil::depuis_env());
+            tokio::spawn(Arc::clone(&r).surveiller(ollama_url()));
+            let s = Arc::new(synchro::Synchro::new(r));
             tokio::spawn(synchro::planifier(Arc::clone(&s), pool.clone()));
             web::serve(web::Etat { pool, synchro: s }, "0.0.0.0:8080").await?;
         }
