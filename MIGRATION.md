@@ -77,7 +77,7 @@ Règles du serveur à respecter :
    faut définir `OLLAMA_HOST=0.0.0.0:11434` (variable d'environnement utilisateur, puis relancer
    Ollama) et une règle du pare-feu Windows qui n'autorise le port 11434 **que depuis
    `100.64.0.0/10` (Tailscale)**. Ce réglage sert aussi au projet sport : se coordonner.
-7. **Réveil du PC (facultatif, plus tard).** L'ADR 0002 prévoit le Wake-on-LAN. Le script
+7. **Réveil du PC (facultatif, plus tard, voir `REVEIL_MACHINE_IA.md`).** L'ADR 0002 prévoit le Wake-on-LAN. Le script
    `../rdp_maison/Wake-PC.ps1` réveille déjà le PC par l'API Freebox. On pourra porter cette
    logique côté serveur quand la file contient des mails en attente. Ce n'est pas bloquant pour
    la migration.
@@ -169,7 +169,7 @@ Les dumps nocturnes restent sur le même disque que la base. La sauvegarde hors 
 ### Restant / plus tard
 - **Sauvegarde hors machine** des dumps (restic, pour tout Hestia, depuis `~/homelab`).
 - Mettre `CLE_CHIFFREMENT` et le mot de passe Postgres de `.env.prod` dans Vaultwarden (si pas fait).
-- Réveil du PC (Wake-on-LAN par l'API Freebox, `../rdp_maison/Wake-PC.ps1`) quand la file attend.
+- Réveil du PC (Wake-on-LAN par l'API Freebox, `../rdp_maison/Wake-PC.ps1`) quand la file attend. Plan : `REVEIL_MACHINE_IA.md`.
 - Google Agenda en mode Test : reconnexion tous les 7 jours (voir `docs/google-agenda.md`).
 - Le volume de dev `gestionnaire_db` du PC est gardé comme filet de sécurité : à supprimer plus tard.
   Ne plus lancer `serveur` ni `sync` sur le PC (doubles Synchros = doublons).
