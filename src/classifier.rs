@@ -25,7 +25,7 @@ pub struct Verdict {
     pub categorie: &'static str,
     /// Absente quand le modèle réfléchit avant de répondre (logprobs inexploitables).
     pub confiance: Option<f32>,
-    /// Raison pour laquelle un garde-fou a empêché la Catégorie Pubs.
+    /// Raison pour laquelle un garde-fou a écarté le choix du modèle.
     pub garde_fou: Option<&'static str>,
     /// Catégorie reprise des Corrections passées, sans appel au modèle.
     pub memoire: bool,
@@ -227,26 +227,34 @@ Objet : {}
         };
 
         let mut garde_fou = None;
-        if self.opts.garde_fous && categorie == "Pubs" {
-            garde_fou = if ctx.correspondant {
-                Some("correspondant")
-            } else {
-                garde_fous::jamais_pub(mail)
-            };
-            if garde_fou.is_some() {
-                // Deuxième choix du modèle, hors Pubs ; Notifications à défaut.
-                categorie = probs
-                    .as_ref()
-                    .and_then(|p| {
-                        CATEGORIES
-                            .iter()
-                            .zip(p)
-                            .filter(|((_, c), _)| *c != "Pubs")
-                            .max_by(|a, b| a.1.total_cmp(b.1))
-                            .filter(|(_, p)| **p > 0.0)
-                            .map(|((_, c), _)| *c)
-                    })
-                    .unwrap_or("Notifications");
+        if self.opts.garde_fous {
+            // Mail qui donne des consignes à l'IA : il ne doit ni se faire mettre en avant (Important,
+            // Perso) ni cacher un vrai mail qui citerait ces formules (Pubs). Il reste visible dans la
+            // boîte de réception, en Notifications ; Factures/Admin est gardé si le modèle l'a choisi.
+            if let Some(formule) = garde_fous::consignes_pour_l_ia(mail) {
+                if matches!(categorie, "Important" | "Perso" | "Pubs") {
+                    eprintln!("Mail qui donne des consignes à l'IA (« {formule} ») : rangé en Notifications");
+                    categorie = "Notifications";
+                    garde_fou = Some("consignes pour l'IA");
+                }
+            }
+            if categorie == "Pubs" {
+                garde_fou = if ctx.correspondant { Some("correspondant") } else { garde_fous::jamais_pub(mail) };
+                if garde_fou.is_some() {
+                    // Deuxième choix du modèle, hors Pubs ; Notifications à défaut.
+                    categorie = probs
+                        .as_ref()
+                        .and_then(|p| {
+                            CATEGORIES
+                                .iter()
+                                .zip(p)
+                                .filter(|((_, c), _)| *c != "Pubs")
+                                .max_by(|a, b| a.1.total_cmp(b.1))
+                                .filter(|(_, p)| **p > 0.0)
+                                .map(|((_, c), _)| *c)
+                        })
+                        .unwrap_or("Notifications");
+                }
             }
         }
 

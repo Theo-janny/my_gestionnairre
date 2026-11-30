@@ -85,6 +85,10 @@ pub async fn run(pool: &PgPool, classifier: &Classifier, une_seule_passe: bool, 
                 if bilan.tries % 50 == 0 {
                     eprintln!("{} mails triés ({:.2} s/mail)", bilan.tries, debut.elapsed().as_secs_f64() / bilan.tries as f64);
                 }
+            } else if let Some(formule) = crate::garde_fous::consignes_pour_l_ia(&mail) {
+                // Mail qui donne des consignes à l'IA : on n'en tire ni Tâche ni Rendez-vous.
+                eprintln!("Mail {mail_id} qui donne des consignes à l'IA (« {formule} ») : pas d'extraction");
+                bilan.extraits += 1;
             } else {
                 let e = extracteur.extraire(&mail, recu_le).await?;
                 let b = extraction::enregistrer(pool, utilisateur_id, mail_id, &e).await?;

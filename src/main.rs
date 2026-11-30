@@ -14,6 +14,8 @@ mod reveil;
 mod secret;
 mod sync;
 mod synchro;
+#[cfg(test)]
+mod test_injection;
 mod web;
 mod worker;
 
