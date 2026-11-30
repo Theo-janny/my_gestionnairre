@@ -263,6 +263,9 @@ button.danger:hover{background:var(--erreur);filter:brightness(1.1)}
 .rdv-titre{font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
 .rdv-source{display:inline-block;margin-top:2px;color:var(--doux);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rdv-source:hover{color:var(--accent)}
+.rdv-provenance{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.provenance-domaine{opacity:.85}
+.nouvel-expediteur{color:var(--erreur);cursor:help}
 .rdv-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rdv-actions form{margin:0}
 button.principal:disabled{opacity:.5;cursor:not-allowed}

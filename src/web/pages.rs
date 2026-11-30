@@ -1438,19 +1438,53 @@ pub mod organisation {
 
     // ----- Bloc-notes -----
 
-    type LigneTache = (i64, String, Option<NaiveDate>, bool, String, Option<i64>, Option<String>);
+    type LigneTache = (i64, String, Option<NaiveDate>, bool, String, Option<i64>, Option<String>, Option<String>, bool);
+
+    /// Colonnes ajoutées aux requêtes des Tâches et Rendez-vous (mail `m`, Utilisateur `$1`) : le domaine
+    /// de l'expéditeur, et s'il s'agit du premier mail reçu de ce domaine. Une arnaque vient presque
+    /// toujours d'un domaine jamais vu ; « expéditeur inconnu » (jamais écrit) ne distinguerait rien,
+    /// car presque toutes les Tâches viennent de mails automatiques (27 sur 28 le 30/11/2026).
+    /// (Macro et non constante : sqlx n'accepte que des requêtes fixes, assemblées ici par `concat!`.)
+    macro_rules! colonnes_provenance {
+        () => {
+            "split_part(lower(m.expediteur_adresse), '@', 2),
+        m.id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM mail m2 JOIN boite_mail b2 ON b2.id = m2.boite_mail_id
+            WHERE b2.utilisateur_id = $1 AND m2.id <> m.id
+              AND split_part(lower(m2.expediteur_adresse), '@', 2) = split_part(lower(m.expediteur_adresse), '@', 2)
+              AND m2.date_envoi < coalesce(m.date_envoi, now()))"
+        };
+    }
+
+    /// D'où vient une Tâche ou un Rendez-vous repéré par l'IA : lien vers le mail, domaine de
+    /// l'expéditeur, et avertissement si ce domaine n'avait jamais écrit. Un mail peut glisser une
+    /// fausse demande (« payer une amende ») que l'IA recopie : il faut pouvoir le voir d'un coup d'œil.
+    fn provenance(classe: &str, mail_id: i64, objet: &str, domaine: Option<&str>, nouveau: bool) -> Markup {
+        html! {
+            a class=(classe) href={ "/mail/" (mail_id) } {
+                "✉ " (objet)
+                @if let Some(d) = domaine.filter(|d| !d.is_empty()) { span.provenance-domaine { " · " (d) } }
+            }
+            @if nouveau {
+                span.puce.nouvel-expediteur title="Premier mail reçu de ce domaine. Vérifie le mail avant de payer, de cliquer sur un lien ou de donner une information." {
+                    "⚠ nouvel expéditeur"
+                }
+            }
+        }
+    }
 
     pub async fn taches(
         State(pool): State<PgPool>,
         State(synchro): State<Arc<Synchro>>,
         moi: Connecte,
     ) -> Result<Markup, Erreur> {
-        let lignes: Vec<LigneTache> = sqlx::query_as(
-            "SELECT t.id, t.titre, t.echeance, t.faite, t.origine, t.mail_id, m.objet
-             FROM tache t LEFT JOIN mail m ON m.id = t.mail_id
+        let lignes: Vec<LigneTache> = sqlx::query_as(concat!(
+            "SELECT t.id, t.titre, t.echeance, t.faite, t.origine, t.mail_id, m.objet, ",
+            colonnes_provenance!(),
+            " FROM tache t LEFT JOIN mail m ON m.id = t.mail_id
              WHERE t.utilisateur_id = $1 AND (NOT t.faite OR t.faite_le > now() - interval '7 days')
-             ORDER BY t.faite, t.echeance NULLS LAST, t.cree_le DESC",
-        )
+             ORDER BY t.faite, t.echeance NULLS LAST, t.cree_le DESC"
+        ))
         .bind(moi.id)
         .fetch_all(&pool)
         .await
@@ -1471,7 +1505,7 @@ pub mod organisation {
             }
             @if ouvertes == 0 && !lignes.is_empty() { p.doux.centre { "Tout est fait 🎉" } }
             ul.taches {
-                @for (id, titre, echeance, faite, origine, mail_id, objet) in &lignes {
+                @for (id, titre, echeance, faite, origine, mail_id, objet, domaine, nouveau) in &lignes {
                     li.tache.faite[*faite] {
                         form method="post" action={ "/taches/" (id) "/faite" } {
                             input type="hidden" name="faite" value=(if *faite { "0" } else { "1" });
@@ -1485,7 +1519,7 @@ pub mod organisation {
                                     span class=(classe) { (texte) }
                                 }
                                 @if let (Some(mid), Some(o)) = (mail_id, objet) {
-                                    a href={ "/mail/" (mid) } { "✉ " (o) }
+                                    (provenance("", *mid, o, domaine.as_deref(), *nouveau))
                                 } @else if origine == "manuelle" {
                                     span.doux { "ajoutée à la main" }
                                 }
@@ -1578,6 +1612,8 @@ pub mod organisation {
         Option<i64>,
         Option<String>,
         Option<String>,
+        Option<String>,
+        bool,
     );
 
     #[derive(Deserialize)]
@@ -1592,14 +1628,15 @@ pub mod organisation {
         moi: Connecte,
         Query(q): Query<RdvParams>,
     ) -> Result<Markup, Erreur> {
-        let lignes: Vec<LigneRdv> = sqlx::query_as(
+        let lignes: Vec<LigneRdv> = sqlx::query_as(concat!(
             "SELECT r.id, r.titre, r.debut, r.fin, r.journee_entiere, r.lieu, r.statut, r.erreur, r.mail_id, m.objet,
-                    r.lien_agenda
-             FROM rendez_vous r LEFT JOIN mail m ON m.id = r.mail_id
+                    r.lien_agenda, ",
+            colonnes_provenance!(),
+            " FROM rendez_vous r LEFT JOIN mail m ON m.id = r.mail_id
              WHERE r.utilisateur_id = $1 AND r.statut <> 'ignore'
                AND r.debut > now() - interval '1 day'
-             ORDER BY r.debut",
-        )
+             ORDER BY r.debut"
+        ))
         .bind(moi.id)
         .fetch_all(&pool)
         .await
@@ -1616,7 +1653,7 @@ pub mod organisation {
         let (a_valider, autres): (Vec<_>, Vec<_>) = lignes.iter().partition(|l| l.6 == "suggere" || l.6 == "echec");
 
         let carte_rdv = |l: &LigneRdv, actions: bool| {
-            let (id, titre, debut, fin, journee, lieu, statut, erreur, mail_id, objet, lien) = l;
+            let (id, titre, debut, fin, journee, lieu, statut, erreur, mail_id, objet, lien, domaine, nouveau) = l;
             html! {
                 li.rdv {
                     div.rdv-date {
@@ -1626,7 +1663,9 @@ pub mod organisation {
                     div.rdv-corps {
                         div.rdv-titre { (titre) }
                         div.doux { (quand_rdv(*debut, *fin, *journee)) @if let Some(l) = lieu { " · " (l) } }
-                        @if let (Some(mid), Some(o)) = (mail_id, objet) { a.rdv-source href={ "/mail/" (mid) } { "✉ " (o) } }
+                        @if let (Some(mid), Some(o)) = (mail_id, objet) {
+                            div.rdv-provenance { (provenance("rdv-source", *mid, o, domaine.as_deref(), *nouveau)) }
+                        }
                         @if statut == "echec" { div.erreur { "Envoi échoué : " (erreur.as_deref().unwrap_or("")) } }
                     }
                     @if actions {
