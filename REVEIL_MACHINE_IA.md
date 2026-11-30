@@ -4,6 +4,9 @@
 > seul demande un réveil **à 03:00** ; `?maintenant=1` réveille tout de suite (seulement après
 > confirmation de l'Utilisateur dans l'interface). Voir `docs/production.md` (Machine IA) et
 > `~/homelab/NOTES.md` sur Hestia. Ce document reste pour l'historique.
+> **30/11/2026** : § A.4 « personne n'est connecté » ne suffit pas, Windows ouvre la session de Théo
+> tout seul à chaque démarrage. Le veilleur ignore désormais une session où personne n'a touché
+> souris ni clavier depuis son ouverture (`presence.ps1`, voir `~/homelab/NOTES.md`).
 
 > Document de passation entre le projet **gestionnaire de mails** (`my_gestionairre`) et la
 > session **Hestia** (`../hestia`, `~/homelab`). Rédigé le 29/11/2026.
